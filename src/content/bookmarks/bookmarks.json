@@ -1,6 +1,16 @@
 {
-  "lastUpdate": "2026-11-26T23:37:19.091Z",
+  "lastUpdate": "2026-11-29T01:03:23.567Z",
   "data": [
+    {
+      "id": "54dc7369-6f6a-4dc5-b560-add456ceffa4",
+      "title": "The Database Pin: Zero-Downtime Database Migrations with Strong Read-After-Write Consistency",
+      "url": "https://www.linkedin.com/blog/engineering/infrastructure/the-database-pin-zero-downtime-database-migrations-with-strong-read-after-write-consistency",
+      "savedAt": "2026-11-29T01:00:37.026+00:00",
+      "description": "November 26, 2026",
+      "tags": [
+        "tech-articles"
+      ]
+    },
     {
       "id": "b29e5c7b-e2be-4743-8717-dc889504b50a",
       "title": "How Database Replication Works",
