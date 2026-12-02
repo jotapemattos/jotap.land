@@ -1,6 +1,16 @@
 {
-  "lastUpdate": "2026-11-29T01:03:23.567Z",
+  "lastUpdate": "2026-12-02T22:36:08.099Z",
   "data": [
+    {
+      "id": "7caa912a-160c-476b-a073-98c61a8d1329",
+      "title": "Interview with Vinesh Rajpurohit, Founding Engineer @Nile",
+      "url": "https://databasestory.com/articles/winit.html",
+      "savedAt": "2026-12-02T22:34:19.196+00:00",
+      "description": "Vinesh Rajpurohit, aka Winit, talks about writing his first programs in a school notebook, building DiscoDB, landing a job at Nile by building in public, and why high agency matters more than ever in the age of AI.",
+      "tags": [
+        "tech-articles"
+      ]
+    },
     {
       "id": "54dc7369-6f6a-4dc5-b560-add456ceffa4",
       "title": "The Database Pin: Zero-Downtime Database Migrations with Strong Read-After-Write Consistency",
