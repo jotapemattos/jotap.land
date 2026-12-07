@@ -208,6 +208,11 @@ html[data-swapped] .rise {
   animation: settle 260ms var(--ease-out) both;
 }
 
+/* A rise inside a rise only fades: the parent owns the travel, so it isn't doubled. */
+.rise .rise {
+  animation-name: settle;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
