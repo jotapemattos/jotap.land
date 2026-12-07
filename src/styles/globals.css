@@ -220,15 +220,6 @@ html[data-swapped] .rise {
 
   /* Reduced motion means gentler, not none: keep the fade, drop the travel. */
   .rise {
-    animation: none;
-    opacity: 1;
-    transform: none;
-  }
-
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+    animation: settle 260ms var(--ease-out) both;
   }
 }
