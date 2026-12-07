@@ -9,7 +9,7 @@ export async function GET(context: APIContext) {
     title: "João Pedro — Writing",
     description:
       "Notes, essays and half-formed thoughts on software and everything around it.",
-    site: context.site ?? "https://jotap.land",
+    site: context.site ?? "https://iamjotap.fyi",
     items: posts.map((post) => ({
       title: post.data.title,
       description: post.data.description ?? "",

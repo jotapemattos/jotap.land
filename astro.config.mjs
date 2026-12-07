@@ -4,7 +4,7 @@ import { defineConfig } from "astro/config";
 import mdx from "@astrojs/mdx";
 
 export default defineConfig({
-  site: "https://jotap.land",
+  site: "https://iamjotap.fyi",
 
   /* `side-projects` and `study-cases` are one `/work` section now. */
   redirects: {
