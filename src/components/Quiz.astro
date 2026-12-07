@@ -1,0 +1,84 @@
+---
+/**
+ * A multiple-choice question inside a post. Each answer is a <QuizOption>,
+ * whose children explain it. Picking an answer locks the quiz, marks the right
+ * one and reveals every explanation, so the reader sees both trade-offs.
+ *
+ * Without JS, the explanations are simply visible: they're only hidden once
+ * the script has run (data-ready).
+ */
+interface Props {
+  question: string;
+}
+
+const { question } = Astro.props;
+---
+
+<div class="quiz" data-quiz>
+  <p class="quiz-question">{question}</p>
+  <div class="quiz-options" role="group" aria-label={question}>
+    <slot />
+  </div>
+  <p class="quiz-hint" data-hint aria-live="polite">Pick one to see the answer.</p>
+</div>
+
+<script>
+  function setup(quiz: HTMLElement) {
+    if (quiz.hasAttribute("data-ready")) return;
+    const options = [...quiz.querySelectorAll<HTMLElement>("[data-option]")];
+    const hint = quiz.querySelector<HTMLElement>("[data-hint]")!;
+
+    options.forEach((option) => {
+      const choice = option.querySelector<HTMLButtonElement>("[data-choice]")!;
+      choice.addEventListener("click", () => {
+        if (quiz.hasAttribute("data-answered")) return;
+        quiz.toggleAttribute("data-answered", true);
+        option.toggleAttribute("data-picked", true);
+
+        options.forEach((other) => {
+          const right = other.hasAttribute("data-correct");
+          other.dataset.result = right ? "right" : "wrong";
+          other.querySelector("[data-choice]")!.setAttribute("aria-disabled", "true");
+        });
+
+        hint.textContent = option.hasAttribute("data-correct")
+          ? "Right, that's the one."
+          : "Not quite. The other one wins here.";
+      });
+    });
+
+    quiz.toggleAttribute("data-ready", true);
+  }
+
+  // Fires on the first load and after every client-side navigation.
+  document.addEventListener("astro:page-load", () =>
+    document.querySelectorAll<HTMLElement>("[data-quiz]").forEach(setup),
+  );
+</script>
+
+<style>
+  .quiz {
+    margin-block: 2em;
+    border: 1px dashed var(--rule);
+    border-radius: 12px;
+    padding: 1.25rem 1rem 1rem;
+  }
+
+  .quiz-question {
+    margin: 0 0 1rem;
+    font-weight: 600;
+    color: var(--fg);
+  }
+
+  .quiz-options {
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+  }
+
+  .quiz-hint {
+    margin: 0.875rem 0 0;
+    font-size: 12px;
+    color: var(--color-ink-600);
+  }
+</style>

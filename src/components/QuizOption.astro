@@ -1,0 +1,199 @@
+---
+/** One answer of a <Quiz>. Its children are the explanation, revealed once the
+ *  reader picks any answer. Mark the right answer with `correct`. */
+interface Props {
+  label: string;
+  correct?: boolean;
+}
+
+const { label, correct = false } = Astro.props;
+---
+
+<div class="quiz-option" data-option data-correct={correct ? "" : undefined}>
+  <button type="button" class="quiz-choice" data-choice>
+    <span class="quiz-mark" aria-hidden="true"></span>
+    <span class="quiz-label">{label}</span>
+  </button>
+  <div class="quiz-reveal">
+    <div class="quiz-reveal-inner">
+      <div class="quiz-explanation">
+        <slot />
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+  .quiz-option {
+    border: 1px solid var(--rule);
+    border-radius: 10px;
+    background: var(--bg);
+    transition:
+      border-color 200ms ease,
+      background-color 200ms ease;
+  }
+
+  .quiz-choice {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    width: 100%;
+    padding: 0.75rem 0.875rem;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    font: inherit;
+    font-size: 14px;
+    text-align: left;
+    color: var(--fg);
+    cursor: pointer;
+    transition: transform 160ms var(--ease-out);
+  }
+
+  .quiz-choice:active:not([aria-disabled]) {
+    transform: scale(0.98);
+  }
+
+  .quiz-choice[aria-disabled] {
+    cursor: default;
+  }
+
+  .quiz-choice:focus-visible {
+    outline: 1px dashed var(--accent);
+    outline-offset: 2px;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    :global([data-quiz]:not([data-answered])) .quiz-option:hover {
+      border-color: var(--accent);
+    }
+  }
+
+  /* The mark: an empty ring that turns into a check or a cross. */
+  .quiz-mark {
+    position: relative;
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border: 1px solid var(--color-ink-400);
+    border-radius: 999px;
+    font-size: 12px;
+    line-height: 1;
+    transition:
+      border-color 200ms ease,
+      background-color 200ms ease;
+  }
+
+  .quiz-mark::before {
+    opacity: 0;
+    transform: scale(0.6);
+    transition:
+      opacity 200ms ease,
+      transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .quiz-option[data-result="right"] {
+    border-color: var(--accent);
+    background: var(--color-accent-50);
+  }
+
+  .quiz-option[data-result="right"] .quiz-mark {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--bg);
+  }
+
+  .quiz-option[data-result="right"] .quiz-mark::before {
+    content: "✓";
+  }
+
+  .quiz-option[data-result="wrong"][data-picked] {
+    border-style: dashed;
+    border-color: var(--color-ink-500);
+    background: var(--color-paper-raised);
+  }
+
+  .quiz-option[data-result="wrong"][data-picked] .quiz-mark {
+    border-color: var(--color-ink-600);
+    color: var(--color-ink-700);
+  }
+
+  .quiz-option[data-result="wrong"][data-picked] .quiz-mark::before {
+    content: "✕";
+  }
+
+  .quiz-option[data-result="right"] .quiz-mark::before,
+  .quiz-option[data-picked] .quiz-mark::before {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  /* The explanation opens by animating the grid row from 0fr to 1fr. The
+     picked answer opens first, the other one follows a beat later. */
+  .quiz-reveal {
+    display: grid;
+    grid-template-rows: 1fr;
+  }
+
+  .quiz-reveal-inner {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .quiz-explanation {
+    padding: 0 0.875rem 0.875rem calc(0.875rem + 20px + 0.75rem);
+    font-size: 14px;
+    color: var(--color-ink-800);
+  }
+
+  .quiz-explanation :global(> *) {
+    margin: 0;
+  }
+
+  .quiz-explanation :global(> * + *) {
+    margin-top: 0.75em;
+  }
+
+  :global([data-quiz][data-ready]:not([data-answered])) .quiz-reveal {
+    grid-template-rows: 0fr;
+    visibility: hidden;
+  }
+
+  :global([data-quiz][data-ready]:not([data-answered])) .quiz-explanation {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+
+  :global([data-quiz][data-answered]) .quiz-reveal {
+    transition: grid-template-rows 420ms var(--ease-out) 120ms;
+  }
+
+  :global([data-quiz][data-answered]) .quiz-explanation {
+    transition:
+      opacity 300ms ease 200ms,
+      transform 420ms var(--ease-out) 200ms;
+  }
+
+  :global([data-quiz][data-answered]) .quiz-option[data-picked] .quiz-reveal {
+    transition-delay: 0ms;
+  }
+
+  :global([data-quiz][data-answered]) .quiz-option[data-picked] .quiz-explanation {
+    transition-delay: 80ms;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .quiz-choice,
+    .quiz-mark::before,
+    :global([data-quiz][data-answered]) .quiz-reveal {
+      transition-property: opacity;
+    }
+
+    :global([data-quiz][data-answered]) .quiz-explanation {
+      transform: none;
+      transition: opacity 300ms ease;
+    }
+  }
+</style>
