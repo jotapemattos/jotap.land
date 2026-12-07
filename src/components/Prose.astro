@@ -37,6 +37,11 @@ const { class: className = "" } = Astro.props;
     scroll-margin-top: 2rem;
   }
 
+  /* A post that opens with a heading shouldn't get a gap above it. */
+  .prose-jp > :first-child {
+    margin-top: 0;
+  }
+
   .prose-jp h2 {
     font-size: 1.55em;
   }
