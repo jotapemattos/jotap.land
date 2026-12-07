@@ -80,6 +80,11 @@
         api_host: apiHost,
         defaults: "2026-08-30",
         capture_pageview: "history_change",
+        // Page leaves carry time on page and scroll depth; heatmaps need clicks
+        // and scroll data. Visitors stay anonymous: no person profiles are made.
+        capture_pageleave: true,
+        enable_heatmaps: true,
+        person_profiles: "identified_only",
         logs: {
           serviceName: "jotap.land",
           environment,
