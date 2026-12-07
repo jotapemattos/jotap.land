@@ -1,0 +1,169 @@
+---
+title: "What I learned building a tiny Bitcask in Rust"
+description: "How a key-value store can be just a log on disk and a map in memory: writing, replaying, reading and compacting it, in a tiny Bitcask built in Rust."
+pubDate: 2026-12-05
+tags: ["rust", "databases"]
+---
+
+import LogIndexDiagram from "../../components/diagrams/LogIndexDiagram.astro";
+import ReplayDiagram from "../../components/diagrams/ReplayDiagram.astro";
+import GetDiagram from "../../components/diagrams/GetDiagram.astro";
+import CompactionDiagram from "../../components/diagrams/CompactionDiagram.astro";
+import Quiz from "../../components/Quiz.astro";
+import QuizOption from "../../components/QuizOption.astro";
+
+## Intro
+
+I've always wanted to learn everything I can. Studying has always been a huge part of my life, and lately I've been asking myself: why not share the things I'm into, written the way I'd like to read them? So this is my first article here, out of many more I hope to write.
+
+For the first one, I want to write about something I'm really into right now: databases. Since I started studying systems, complex engineering has always caught my attention, and in my humble opinion, database internals are among the most complex and intriguing things you can study as a software engineer.
+
+So I built one, a small one. Following PingCAP's [talent-plan](https://github.com/pingcap/talent-plan) course, I wrote `kvs`, a key-value store with three commands (`set`, `get` and `rm`) that keeps its data in a file, written in Rust. It turns out that the core of it is surprisingly small: **a log on disk and a map in memory**. This article is about how those two pieces work together, and what I learned building them.
+
+## The idea: a log and a map
+
+Every change to the database is a **command**: `set` a key to a value, or `rm` a key. `kvs` never edits anything in place. It serializes each command and appends it to the end of a file, the **log**. Step through three `set`s to watch the log and the index fill in:
+
+<LogIndexDiagram />
+
+Each command starts at an **offset**: its position in the file, counted in bytes from the start. `a` starts at byte 0, `b` at byte 31. So to read `b`, you don't need to scan the file. Just jump straight to byte 31.
+
+But how do you know `b` is at 31? That's where the **index** comes in: a `HashMap` in memory from each key to the offset of its command (a **log pointer**). Looking up a key there doesn't touch the disk, so `get` costs one lookup in memory plus one read from disk.
+
+And what if you set `a` again? The new command goes to the end of the log, like every other command, and the old one just stays where it was. The index moves `a` to the new offset, so it always points to a key's **latest** command.
+
+| Term | What it is | Lives in |
+|---|---|---|
+| **command** | `set` or `rm`, a change to the data | RAM, then serialized to disk |
+| **log** | all commands, in order, appended to the end of a file | disk |
+| **log pointer** | the offset where a command starts | values of the index |
+| **index** | a `HashMap` from key to log pointer | RAM |
+
+This design comes from [Bitcask](https://github.com/basho/bitcask), the storage engine Basho built for Riak. And that's the whole database: a log on disk and a map in memory, working together.
+
+## Writing: only ever append
+
+Every write goes to the end of the log, even an overwrite or a removal. `kvs` never goes back and changes a byte it has already written. But why only ever append?
+
+First, because it's fast. Appending is a sequential write: the bytes always go right after the last ones, so there's no need to find the old command, and no need to shift the rest of the file when the new value is longer or shorter than the old one.
+
+Second, because it's safe. Since existing bytes are never touched, a crash in the middle of a write can only damage the command being written at the end. Every command before it stays intact.
+
+And third, because it keeps the history. The log is every command, in order, so replaying it rebuilds the state of the database. More on that in the next section.
+
+The price is that the log only grows, old commands included. That's what compaction is for, at the end of this article.
+
+With that in mind, the write path is short. When setting a key to a value, `kvs` creates a value representing the `set` command, containing its key and value. It then serializes that command and appends it to the end of the log file. Finally, it stores the log pointer of that command in the index.
+
+Removing a key works the same way, which is where append-only shows up the most: a removal doesn't delete anything from the log, it's just one more command. `kvs` first checks the index for the key, and returns an error if it isn't there. If it is, `kvs` creates a value representing the `rm` command, containing its key, appends it to the log, and then removes the key from the index.
+
+## Remembering: replaying the log on startup
+
+The log is a record of every command committed to the database. By replaying the commands in the log on startup, `kvs` reconstructs the previous state of the database: the current state of every key, meaning its latest value, or gone if it was removed.
+
+After three `set`s, the log file looks like this:
+
+```
+{"Set":{"key":"a","value":"1"}}{"Set":{"key":"b","value":"2"}}{"Set":{"key":"a","value":"3"}}
+```
+
+To know where each command ends, `kvs` reads the log with a JSON parser that stops at the end of each object:
+
+```rust
+let stream = serde_json::Deserializer::from_reader(reader).into_iter::<Command>();
+```
+
+This reading happens when the store opens, not in `get`. `get` doesn't scan anything: it only looks up the map that the replay already built.
+
+Since `kvs` is a CLI, every run means the index must be rebuilt: once `kvs` returns, it exits, and the index is gone. So every command starts with a read of the log file and a rebuild of the index in RAM. This gets heavier as the log grows, since it's O(n). In an optimal scenario, this would live in a server that never shuts down, so the index is kept.
+
+<ReplayDiagram />
+
+The project's spec asks a few questions about this replay:
+
+> Should you read all records in the log into memory at once and then replay them into your map type; or should you read them one at a time while replaying them into your map? Should you read into a buffer before deserializing or deserialize from a file stream? Think about the memory usage of your approach. Think about the way reading from I/O streams interacts with the kernel.
+
+The log file is a long row of bytes on disk. To turn it into the current state of every key, something has to move the bytes from the disk into the program, and something has to turn the bytes into commands.
+
+### Moving bytes from the disk
+
+Only the kernel can read the disk. The program has to ask the OS for the next bytes, and the kernel provides them. This is called a **system call**, and that's where the problem lives: each system call has a price, regardless of how many bytes are being asked for.
+
+And the parser asks for very few. `serde_json` reads JSON in small pieces, often a byte at a time, so reading straight from the file would mean one system call per byte.
+
+<Quiz question="How should kvs avoid these tiny trips?">
+  <QuizOption label="Read the whole file in a single trip">
+
+  It's fast, but the whole file ends up living in memory: a 2 GB log means 2 GB of RAM.
+
+  </QuizOption>
+  <QuizOption label="Read the file in batches with a BufReader" correct>
+
+  It's a small box (8 KB) between the parser and the kernel. It reads a whole block at once and keeps it in memory. The parser still makes its tiny trips, but they're answered from the box, in the program's own memory. A new system call is only needed when the box is empty, roughly once every 8 KB. And the buffer stays at 8 KB, no matter the size of the log.
+
+  This is the one `kvs` uses: `BufReader::new(File::open(...))`.
+
+  </QuizOption>
+</Quiz>
+
+### Applying the commands
+
+Now the parser produces commands.
+
+<Quiz question="What should be done with the commands?">
+  <QuizOption label="Collect all of them, then apply them">
+
+  The list of commands has only one job: to be looped over once, to build the map. But the whole list, every command in the log, is in memory before the loop even starts, and stays there until the loop finishes. So the memory grows with the log, for something you only needed for a moment.
+
+  </QuizOption>
+  <QuizOption label="Apply each one as soon as it's parsed" correct>
+
+  Only one command exists at a time, so the memory doesn't grow with the log.
+
+  This is what `kvs` does: `for cmd in stream { match cmd? { ... } }`. Each command is applied to the map, then dropped.
+
+  </QuizOption>
+</Quiz>
+
+## Reading: positions, not values
+
+In the first version, the index mapped each key straight to its value, so after the replay, `kvs` never had to read the log again. The next step was to store **where** the value is, instead of the value itself:
+
+```rust
+{ "a": CommandPos { pos: 62, len: 31 } }
+```
+
+- `pos` is the byte where the command starts: its offset.
+- `len` is how many bytes the command takes.
+
+Since the value isn't stored in the index anymore, `get` has to go to the disk: locate the command, read it, and return it.
+
+<GetDiagram />
+
+## Cleaning up: compaction
+
+At this point, the database works. But the log only ever grows, and it's necessary to keep its disk usage down: writing `a = 1` and then `a = 3` makes the first command for `a` useless. **Compaction** is the process of removing these stale commands from the log, so it doesn't grow indefinitely.
+
+The first step is to track how many bytes in the log are stale. A command is stale when it no longer affects the current state. There are three situations:
+
+1. `set` on a key that already exists: the old `set` becomes stale.
+2. `rm`: the key's old `set` becomes stale.
+3. The `rm` command itself is also stale, as soon as it's written. Once compaction removes the old `set` it cancels, there's nothing left for the `rm` to cancel. Compaction only copies live `set`s, so `rm`s are always dropped.
+
+To compact, `kvs` copies only the live commands into a new log file, updates the index with their new positions, and renames the new file over the original. The name `kvs.log` now points to the clean file.
+
+Then the reader and writer must be reopened, because a handle points to a file, not to a name. After the rename, they still point to the old file. It has no name anymore, but it still exists until its last handle is closed. Reopening closes the old handles (so the OS can finally delete the old file) and opens the new one.
+
+Finally, compaction needs a threshold, because it's expensive. With 100k live commands and 1 stale one, compacting rewrites all 100k commands to remove a single entry. Doing that on every `set` would make every write O(n), where n is the number of live commands. A fixed threshold (like 1 MB) makes compaction rare, but each compaction still costs O(n), so the average cost per write still grows with the database. A better approach is to compact based on what percentage of the file is stale: the bigger the database, the longer you wait between compactions, so the cost per write stays O(1) on average.
+
+<CompactionDiagram />
+
+## What I didn't build
+
+Every time `kvs` starts, it replays the whole log to rebuild the index. Bitcask's terminology has a piece for this that I didn't build: the **index file**, an on-disk copy of the in-memory index. Without it, the log has to be completely replayed to restore the index each time the database starts.
+
+## What's next
+
+`kvs` is a CLI, so every run pays for that replay. In an optimal scenario, it would live in a server that never shuts down, so the index is built once and kept.
+
+The code is on GitHub: [jotapemattos/rust-kv-store](https://github.com/jotapemattos/rust-kv-store).
