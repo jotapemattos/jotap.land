@@ -1,0 +1,149 @@
+---
+/**
+ * The frame shared by the step-through diagrams: a dashed figure, the SVG (in
+ * the slot), and a caption with a button underneath. `name` is what the
+ * diagram's script mounts on (see stepper.ts); `config` reaches it as JSON.
+ *
+ * Also holds the drawing's shared pieces (titles, offsets, labels, boxes), so
+ * every diagram speaks the same visual language.
+ */
+interface Props {
+  name: string;
+  config?: unknown;
+}
+
+const { name, config } = Astro.props;
+---
+
+<figure
+  class="diagram"
+  data-diagram={name}
+  data-config={config === undefined ? undefined : JSON.stringify(config)}
+>
+  <slot />
+  <figcaption class="diagram-controls">
+    <p class="diagram-caption" data-caption aria-live="polite"></p>
+    <button type="button" class="diagram-button" data-next></button>
+  </figcaption>
+</figure>
+
+<style>
+  .diagram {
+    margin-block: 2em;
+    border: 1px dashed var(--rule);
+    border-radius: 12px;
+    padding: 1rem 1rem 0.75rem;
+  }
+
+  .diagram :global(svg) {
+    display: block;
+    width: 100%;
+    height: auto;
+    font-family: var(--font-mono);
+    overflow: visible;
+  }
+
+  /* Set for a single frame when a step is shown without animation. */
+  .diagram[data-instant] :global(*) {
+    transition: none !important;
+  }
+
+  .diagram :global(.d-title) {
+    font-size: 14px;
+    fill: var(--color-ink-600);
+  }
+
+  .diagram :global(.d-offset) {
+    font-size: 13px;
+    fill: var(--accent-text);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .diagram :global(.d-label) {
+    font-size: 16px;
+    text-anchor: middle;
+    fill: var(--fg);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .diagram :global(.d-slot) {
+    fill: none;
+    stroke: var(--rule);
+    stroke-dasharray: 3 3;
+  }
+
+  .diagram :global(.d-box) {
+    fill: var(--surface);
+    stroke: rgb(26 22 19 / 0.25);
+    transition:
+      stroke 320ms ease,
+      fill 320ms ease;
+  }
+
+  .diagram :global(.is-new > .d-box) {
+    stroke: var(--accent);
+    stroke-width: 1.5;
+  }
+
+  .diagram :global(.d-strike) {
+    stroke: var(--fg);
+    stroke-width: 1.5;
+  }
+
+  .diagram-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    margin-top: 0.75rem;
+    border-top: 1px dashed var(--rule);
+    padding-top: 0.75rem;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.6;
+  }
+
+  .diagram-caption {
+    flex: 1 1 18rem;
+    min-height: 3.2em;
+    margin: 0;
+    color: rgb(26 22 19 / 0.7);
+  }
+
+  .diagram-button {
+    border: 1px solid var(--fg);
+    border-radius: 6px;
+    padding: 0.35rem 0.75rem;
+    color: var(--bg);
+    background: var(--fg);
+    cursor: pointer;
+    white-space: nowrap;
+    transition:
+      background-color 200ms ease,
+      border-color 200ms ease,
+      transform 160ms var(--ease-out);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .diagram-button:hover {
+      background: var(--accent-text);
+      border-color: var(--accent-text);
+    }
+  }
+
+  .diagram-button:active {
+    transform: scale(0.96);
+  }
+
+  .diagram-button:focus-visible {
+    outline: 1px dashed var(--accent);
+    outline-offset: 3px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .diagram :global(*) {
+      transition-property: opacity, fill, stroke !important;
+    }
+  }
+</style>
