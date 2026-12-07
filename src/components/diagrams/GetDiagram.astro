@@ -1,0 +1,219 @@
+---
+/**
+ * `get a`, with positions in the index. The index gives a's command position
+ * (pos 62, len 31); the reader seeks straight to byte 62, reads exactly 31
+ * bytes, and the bytes are deserialized into the value.
+ */
+import DiagramFrame from "./DiagramFrame.astro";
+
+const BLOCK_X = [30, 210, 390];
+const BLOCK_W = 176;
+const LOG_Y = 196;
+const LOG_H = 48;
+const INDEX_Y = 82;
+const INDEX_H = 44;
+const COMMANDS = ["set a 1", "set b 2", "set a 3"];
+const CELLS = [
+  { key: "a", x: 30, text: "a → { pos: 62, len: 31 }" },
+  { key: "b", x: 310, text: "b → { pos: 31, len: 31 }" },
+];
+const TARGET = 2;
+---
+
+<DiagramFrame
+  name="get"
+  config={{ READ_FROM: BLOCK_X[TARGET], READ_TO: BLOCK_X[TARGET] + BLOCK_W, LOG_START: BLOCK_X[0] }}
+>
+  <svg
+    viewBox="0 0 600 334"
+    role="img"
+    aria-label="get a: the index gives the position of a's command, 31 bytes at byte 62. The reader seeks straight to byte 62, reads 31 bytes, and deserializes them into the value 3."
+  >
+    <text class="gt-prompt" x="30" y="32"><tspan class="gt-dollar">$ </tspan>kvs get a</text>
+
+    <text class="d-title" x="30" y={INDEX_Y - 12}>index, in memory</text>
+    {
+      CELLS.map((cell) => (
+        <g class="gt-cell" data-cell={cell.key}>
+          <rect class="d-box" x={cell.x} y={INDEX_Y} width="260" height={INDEX_H} rx="6" />
+          <text class="d-label gt-cell-label" x={cell.x + 130} y={INDEX_Y + INDEX_H / 2 + 5}>
+            {cell.text}
+          </text>
+        </g>
+      ))
+    }
+
+    <text class="d-title" x="30" y={LOG_Y - 34}>log, on disk</text>
+    {
+      COMMANDS.map((label, i) => (
+        <g class="gt-block" data-block={i}>
+          <text class="d-offset" x={BLOCK_X[i] + 2} y={LOG_Y - 10}>
+            {i * 31}
+          </text>
+          <rect class="d-box" x={BLOCK_X[i]} y={LOG_Y} width={BLOCK_W} height={LOG_H} rx="6" />
+          {i === TARGET && (
+            <rect class="gt-fill" data-fill x={BLOCK_X[i]} y={LOG_Y} width={BLOCK_W} height={LOG_H} rx="6" />
+          )}
+          <text class="d-label" x={BLOCK_X[i] + BLOCK_W / 2} y={LOG_Y + LOG_H / 2 + 6}>
+            {label}
+          </text>
+        </g>
+      ))
+    }
+
+    {/* The reader's position in the file. */}
+    <g class="gt-head" data-head>
+      <line x1="0" x2="0" y1={LOG_Y - 4} y2={LOG_Y + LOG_H + 4} />
+      <text x="0" y={LOG_Y + LOG_H + 22}>byte <tspan data-head-byte>0</tspan></text>
+    </g>
+
+    <text class="gt-bytes" x="30" y="300" data-bytes></text>
+    <text class="gt-decoded" x="30" y="326" data-decoded>
+      → Set {"{"} key: "a", value: "3" {"}"} → <tspan class="gt-result">Some("3")</tspan>
+    </text>
+  </svg>
+</DiagramFrame>
+
+<script>
+  import { EASE_IN_OUT, mount, timeline } from "./stepper";
+
+  type Config = { READ_FROM: number; READ_TO: number; LOG_START: number };
+
+  const RAW = '{"Set":{"key":"a","value":"3"}}';
+  const SEEK_MS = 680;
+  const READ_MS = 820;
+
+  const STEPS = [
+    { caption: "get a. The value isn't in memory, only where its command is.", button: "Look up a" },
+    { caption: "The index gives a's position: 31 bytes, starting at byte 62.", button: "Seek" },
+    { caption: "The reader seeks straight to byte 62. Nothing before it is read.", button: "Read 31 bytes" },
+    { caption: "It reads exactly 31 bytes: one whole command, and nothing else.", button: "Deserialize" },
+    { caption: "The bytes become a Set command, and its value is the answer: 3.", button: "Start over" },
+  ];
+
+  mount("get", (figure) => {
+    const { READ_FROM, READ_TO, LOG_START }: Config = JSON.parse(figure.dataset.config!);
+    const $ = <T extends Element = SVGElement>(selector: string) => figure.querySelector<T>(selector)!;
+    const cell = $("[data-cell='a']");
+    const target = $("[data-block='2']");
+    const fill = $("[data-fill]");
+    const head = $<SVGGElement>("[data-head]");
+    const headByte = $("[data-head-byte]");
+    const bytes = $("[data-bytes]");
+    const decoded = $("[data-decoded]");
+    const tl = timeline();
+
+    const render = (step: number, animate: boolean) => {
+      tl.reset();
+      cell.getAnimations().forEach((animation) => animation.cancel());
+
+      cell.classList.toggle("is-new", step >= 1);
+      target.classList.toggle("is-new", step >= 2);
+      if (animate && step === 1) {
+        // A small nudge, so the eye lands on the cell.
+        cell.animate(
+          [{ transform: "scale(1)" }, { transform: "scale(1.025)" }, { transform: "scale(1)" }],
+          { duration: 420, easing: "ease-out" },
+        );
+      }
+
+      // The reader: seeks (eases in and out, like a jump), then reads (constant rate).
+      const x = step >= 3 ? READ_TO : step >= 2 ? READ_FROM : LOG_START;
+      const byte = step >= 3 ? 93 : step >= 2 ? 62 : 0;
+      head.style.transition =
+        step === 3 ? `transform ${READ_MS}ms linear` : `transform ${SEEK_MS}ms ${EASE_IN_OUT}`;
+      head.style.transform = `translateX(${x}px)`;
+      if (animate && step === 2) tl.count(headByte, 0, 62, SEEK_MS);
+      else if (animate && step === 3) tl.count(headByte, 62, 93, READ_MS, 0, true);
+      else headByte.textContent = String(byte);
+
+      fill.classList.toggle("is-on", step >= 3);
+      if (step < 3) bytes.textContent = "";
+      else if (animate && step === 3) tl.type(bytes, RAW, READ_MS);
+      else bytes.textContent = RAW;
+
+      bytes.classList.toggle("is-done", step >= 4);
+      decoded.classList.toggle("is-on", step >= 4);
+    };
+
+    return { steps: STEPS, render };
+  });
+</script>
+
+<style>
+  .gt-prompt {
+    font-size: 16px;
+    fill: var(--fg);
+  }
+
+  .gt-dollar {
+    fill: var(--accent-text);
+  }
+
+  .gt-cell {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+
+  .gt-cell-label {
+    font-size: 15px;
+  }
+
+  .gt-block .d-box {
+    fill: var(--bg);
+  }
+
+  .gt-fill {
+    fill: var(--color-accent-100);
+    transform-box: fill-box;
+    transform-origin: left center;
+    transform: scaleX(0);
+    transition: transform 820ms linear;
+  }
+
+  .gt-fill.is-on {
+    transform: scaleX(1);
+  }
+
+  .gt-head line {
+    stroke: var(--accent);
+    stroke-width: 2;
+  }
+
+  .gt-head text {
+    font-size: 13px;
+    text-anchor: middle;
+    fill: var(--accent-text);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .gt-bytes {
+    font-size: 14px;
+    fill: var(--accent-text);
+    transition: opacity 300ms ease;
+  }
+
+  .gt-bytes.is-done {
+    opacity: 0.45;
+  }
+
+  .gt-decoded {
+    font-size: 14px;
+    fill: var(--fg);
+    opacity: 0;
+    transform: translateY(-4px);
+    transition:
+      opacity 320ms ease,
+      transform 420ms var(--ease-out);
+  }
+
+  .gt-decoded.is-on {
+    opacity: 1;
+    transform: none;
+  }
+
+  .gt-result {
+    fill: var(--accent-text);
+    font-weight: 600;
+  }
+</style>
