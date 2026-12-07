@@ -44,6 +44,13 @@ export function mount(name: string, make: (figure: HTMLElement) => Diagram) {
     };
 
     button.addEventListener("click", async () => {
+      const action = step === last ? "restarted" : "advanced";
+      window.posthog?.capture("diagram_step_advanced", {
+        diagram: name,
+        action,
+      });
+      window.posthog?.logger?.info("diagram step advanced", { diagram: name, action });
+
       if (step === last) {
         const out = svg.animate([{ opacity: 1 }, { opacity: 0 }], {
           duration: 200,

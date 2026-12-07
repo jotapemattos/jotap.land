@@ -41,7 +41,10 @@ const { question } = Astro.props;
           other.querySelector("[data-choice]")!.setAttribute("aria-disabled", "true");
         });
 
-        hint.textContent = option.hasAttribute("data-correct")
+        const isCorrect = option.hasAttribute("data-correct");
+        window.posthog?.capture("quiz_answered", { is_correct: isCorrect });
+        window.posthog?.logger?.info("quiz answer submitted", { is_correct: isCorrect });
+        hint.textContent = isCorrect
           ? "Right, that's the one."
           : "Not quite. The other one wins here.";
       });

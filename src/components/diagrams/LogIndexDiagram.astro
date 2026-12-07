@@ -395,6 +395,10 @@ const COMMANDS = [
     };
 
     button.addEventListener("click", async () => {
+      const action = step === LAST ? "restarted" : "advanced";
+      window.posthog?.capture("interactive_log_step_advanced", { action });
+      window.posthog?.logger?.info("interactive log step advanced", { action });
+
       // Pressing during a run skips straight to the end of that step.
       if (busy) {
         runId++;

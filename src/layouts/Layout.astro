@@ -2,6 +2,7 @@
 import { ClientRouter } from "astro:transitions";
 import Footer from "../components/Footer.astro";
 import Nav from "../components/Nav.astro";
+import PostHog from "../components/posthog.astro";
 import "../styles/globals.css";
 
 interface Props {
@@ -49,6 +50,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site ?? Astro.url);
     />
 
     <ClientRouter />
+    <PostHog />
   </head>
   <body class="min-h-screen bg-paper font-mono text-ink antialiased">
     <a
@@ -68,6 +70,22 @@ const canonical = new URL(Astro.url.pathname, Astro.site ?? Astro.url);
       document.addEventListener("astro:before-swap", (event) => {
         event.newDocument.documentElement.dataset.swapped = "";
       });
+
+      if (!window.__posthog_outbound_listener_added) {
+        window.__posthog_outbound_listener_added = true;
+        document.addEventListener("click", (event) => {
+          if (!(event.target instanceof Element)) return;
+          const link = event.target.closest("a");
+          if (!link) return;
+
+          const destination = new URL(link.href, window.location.href);
+          const isExternal = destination.origin !== window.location.origin;
+          const isRss = link.getAttribute("href") === "/rss.xml";
+          if (!isExternal && !isRss) return;
+
+          window.posthog?.capture("outbound_link_opened");
+        });
+      }
     </script>
   </body>
 </html>

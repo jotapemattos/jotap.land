@@ -19,6 +19,7 @@
     "@astrojs/rss": "^4.0.19",
     "@tailwindcss/vite": "^4.3.3",
     "astro": "^7.4.14",
+    "posthog-js": "^1.457.11",
     "tailwindcss": "^4.3.3",
     "typescript": "^5.9.3",
     "zod": "^4.6.7"
