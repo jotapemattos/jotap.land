@@ -14,12 +14,14 @@ interface Props {
 const { question } = Astro.props;
 ---
 
-<div class="quiz" data-quiz>
+<div class="quiz" data-quiz data-question={question}>
   <p class="quiz-question">{question}</p>
   <div class="quiz-options" role="group" aria-label={question}>
     <slot />
   </div>
-  <p class="quiz-hint" data-hint aria-live="polite">Pick one to see the answer.</p>
+  <p class="quiz-hint" data-hint aria-live="polite">
+    Pick one to see the answer.
+  </p>
 </div>
 
 <script>
@@ -38,12 +40,21 @@ const { question } = Astro.props;
         options.forEach((other) => {
           const right = other.hasAttribute("data-correct");
           other.dataset.result = right ? "right" : "wrong";
-          other.querySelector("[data-choice]")!.setAttribute("aria-disabled", "true");
+          other
+            .querySelector("[data-choice]")!
+            .setAttribute("aria-disabled", "true");
         });
 
         const isCorrect = option.hasAttribute("data-correct");
-        window.posthog?.capture("quiz_answered", { is_correct: isCorrect });
-        window.posthog?.logger?.info("quiz answer submitted", { is_correct: isCorrect });
+        // Anonymous: only which question, which answer and whether it was right.
+        window.posthog?.capture("quiz_answered", {
+          is_correct: isCorrect,
+          question: quiz.dataset.question,
+          answer: option.querySelector(".quiz-label")?.textContent?.trim(),
+        });
+        window.posthog?.logger?.info("quiz answer submitted", {
+          is_correct: isCorrect,
+        });
         hint.textContent = isCorrect
           ? "Right, that's the one."
           : "Not quite. The other one wins here.";
