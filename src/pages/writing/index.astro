@@ -2,7 +2,7 @@
 import EntryList from "../../components/EntryList.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import Layout from "../../layouts/Layout.astro";
-import { getWriting, isoDate } from "../../lib/content";
+import { getWriting, isoDate, readingMinutes } from "../../lib/content";
 
 const posts = await getWriting();
 
@@ -46,7 +46,7 @@ const years = Object.keys(byYear).sort((a, b) => Number(b) - Number(a));
               entries={byYear[year].map((post) => ({
                 href: `/writing/${post.id}`,
                 title: post.data.title,
-                meta: isoDate(post.data.pubDate),
+                meta: `${isoDate(post.data.pubDate)} · ${readingMinutes(post.body)} min`,
                 note: post.data.description,
               }))}
             />

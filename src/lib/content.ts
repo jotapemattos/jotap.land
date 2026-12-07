@@ -42,3 +42,15 @@ export const hostOf = (url: string) => {
     return url;
   }
 };
+
+/** Reading time from a post's raw MDX body, at ~220 words per minute. Imports,
+ *  MDX comments and component tags are left out; the text inside a component
+ *  (a quiz's explanations, say) still counts. */
+export const readingMinutes = (body = "") => {
+  const text = body
+    .replace(/^(import|export)\s.*$/gm, "")
+    .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
+    .replace(/<[^>]+>/g, " ");
+  const words = text.match(/[\p{L}\p{N}][\p{L}\p{N}'’_-]*/gu)?.length ?? 0;
+  return Math.max(1, Math.round(words / 220));
+};
