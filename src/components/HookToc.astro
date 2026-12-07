@@ -1,0 +1,316 @@
+---
+/**
+ * Table of contents for a post, ported from rareui's HookSidebar: a dashed rail
+ * runs down to the active section and bends into it with a hook. A fainter rail
+ * follows the pointer. The active section follows the scroll (scroll-spy), and
+ * clicking an item jumps to it.
+ *
+ * Vanilla script + CSS transitions instead of React + motion, so the site stays
+ * free of a client framework.
+ */
+import type { MarkdownHeading } from "astro";
+
+interface Props {
+  headings: MarkdownHeading[];
+  label?: string;
+}
+
+const { headings, label = "Contents" } = Astro.props;
+const items = headings.filter((heading) => heading.depth === 2);
+
+/** The hook: a quarter circle from the rail into the row, then a short tail. */
+const HOOK = "M0.5 0a6 6 0 0 0 6 6H12";
+---
+
+{
+  items.length > 1 && (
+    <nav class="hook-toc" aria-label={label} data-hook-toc>
+      <span class="hook-toc-label">{label}</span>
+
+      <div class="hook-toc-list" data-list>
+        <span class="hook-rail hook-rail--hover" data-rail="hover" aria-hidden="true">
+          <span class="hook-rail-line" />
+          <svg width="12" height="7" viewBox="0 0 12 7" fill="none">
+            <path d={HOOK} stroke="currentColor" stroke-dasharray="2 2" />
+          </svg>
+        </span>
+        <span class="hook-rail hook-rail--active" data-rail="active" aria-hidden="true">
+          <span class="hook-rail-line" />
+          <svg width="12" height="7" viewBox="0 0 12 7" fill="none">
+            <path d={HOOK} stroke="currentColor" stroke-dasharray="2 2" />
+          </svg>
+        </span>
+
+        {items.map((heading) => (
+          <a class="hook-toc-item" href={`#${heading.slug}`} data-item data-slug={heading.slug}>
+            {heading.text}
+          </a>
+        ))}
+      </div>
+    </nav>
+  )
+}
+
+<script>
+  /** How far the hook's corner starts above the row's center, in px. */
+  const CORNER = 6;
+
+  type Rail = { el: HTMLElement; line: HTMLElement; hook: SVGElement };
+
+  const railOf = (nav: HTMLElement, name: string): Rail => {
+    const el = nav.querySelector<HTMLElement>(`[data-rail="${name}"]`)!;
+    return {
+      el,
+      line: el.querySelector<HTMLElement>(".hook-rail-line")!,
+      hook: el.querySelector<SVGElement>("svg")!,
+    };
+  };
+
+  /** Draws a rail from `from` down to the row centered at `y`. A hidden rail
+   *  keeps its last position, so it fades out in place instead of collapsing. */
+  const place = (rail: Rail, from: number, y: number | null, visible: boolean) => {
+    rail.el.style.opacity = visible && y !== null ? "1" : "0";
+    if (y === null) return;
+    rail.line.style.top = `${from}px`;
+    rail.line.style.height = `${Math.max(0, y - CORNER - from)}px`;
+    rail.hook.style.transform = `translateY(${y - CORNER}px)`;
+  };
+
+  function init() {
+    const nav = document.querySelector<HTMLElement>("[data-hook-toc]");
+    if (!nav) return;
+
+    const list = nav.querySelector<HTMLElement>("[data-list]")!;
+    const items = [...nav.querySelectorAll<HTMLAnchorElement>("[data-item]")];
+    const headings = items.map((item) => document.getElementById(item.dataset.slug!));
+    const active = railOf(nav, "active");
+    const hover = railOf(nav, "hover");
+
+    let centers: number[] = [];
+    let activeIndex = -1;
+    let hoverIndex: number | null = null;
+    let pointerInside = false;
+    let focusInside = false;
+
+    const render = () => {
+      const activeY = activeIndex < 0 ? null : (centers[activeIndex] ?? null);
+      const hoverY = hoverIndex === null ? null : (centers[hoverIndex] ?? null);
+
+      // Above the active row the accent rail already covers the span, so the
+      // hover rail only draws its corner there.
+      const hoverFrom =
+        activeY !== null && hoverY !== null && hoverY <= activeY
+          ? Math.max(0, hoverY - CORNER)
+          : (activeY ?? 0);
+
+      place(active, 0, activeY, activeY !== null);
+      place(hover, hoverFrom, hoverY, (pointerInside || focusInside) && hoverIndex !== activeIndex);
+
+      items.forEach((item, index) => {
+        const isActive = index === activeIndex;
+        item.toggleAttribute("data-active", isActive);
+        if (isActive) item.setAttribute("aria-current", "true");
+        else item.removeAttribute("aria-current");
+      });
+    };
+
+    const measure = () => {
+      centers = items.map((item) => item.offsetTop + item.offsetHeight / 2);
+      render();
+    };
+
+    /** The active section is the last heading that has scrolled past a line
+     *  near the top of the viewport. At the very bottom, the last one wins,
+     *  since a short final section may never reach that line. */
+    const spy = () => {
+      const line = Math.min(window.innerHeight * 0.3, 160);
+      let index = -1;
+      headings.forEach((heading, i) => {
+        if (heading && heading.getBoundingClientRect().top <= line) index = i;
+      });
+      const atBottom =
+        window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
+      if (atBottom) index = headings.length - 1;
+
+      if (index !== activeIndex) {
+        activeIndex = index;
+        render();
+      }
+    };
+
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    let frame = 0;
+    window.addEventListener(
+      "scroll",
+      () => {
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(spy);
+      },
+      { passive: true, signal },
+    );
+    window.addEventListener("resize", spy, { signal });
+
+    items.forEach((item, index) => {
+      item.addEventListener("mouseenter", () => {
+        hoverIndex = index;
+        pointerInside = true;
+        render();
+      }, { signal });
+      item.addEventListener("focus", () => {
+        hoverIndex = index;
+        focusInside = true;
+        render();
+      }, { signal });
+      item.addEventListener("blur", () => {
+        focusInside = false;
+        render();
+      }, { signal });
+    });
+    list.addEventListener("mouseleave", () => {
+      pointerInside = false;
+      render();
+    }, { signal });
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(list);
+
+    measure();
+    spy();
+
+    // Only animate after the first placement, so the rail doesn't slide in from the top on load.
+    requestAnimationFrame(() => requestAnimationFrame(() => nav.toggleAttribute("data-ready", true)));
+
+    // Client-side navigation swaps the page, so drop the listeners with it.
+    document.addEventListener(
+      "astro:before-swap",
+      () => {
+        controller.abort();
+        observer.disconnect();
+        cancelAnimationFrame(frame);
+      },
+      { once: true },
+    );
+  }
+
+  // Fires on the first load and after every client-side navigation.
+  document.addEventListener("astro:page-load", init);
+</script>
+
+<style>
+  .hook-toc {
+    display: flex;
+    flex-direction: column;
+    font-family: var(--font-mono);
+  }
+
+  .hook-toc-label {
+    padding: 0 0.5rem 0.75rem 2px;
+    font-size: 11px;
+    color: var(--color-ink-600);
+  }
+
+  .hook-toc-list {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .hook-toc-item {
+    display: block;
+    border-radius: 0.5rem;
+    padding: 0.375rem 0.5rem 0.375rem 1.25rem;
+    font-size: 12px;
+    line-height: 1.45;
+    color: rgb(26 22 19 / 0.5);
+    transition: color 200ms ease;
+  }
+
+  .hook-toc-item[data-active] {
+    color: var(--fg);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .hook-toc-item:not([data-active]):hover {
+      color: rgb(26 22 19 / 0.8);
+    }
+  }
+
+  .hook-toc-item:focus-visible {
+    outline: 1px dashed var(--accent);
+    outline-offset: 2px;
+  }
+
+  .hook-rail {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+  }
+
+  .hook-rail--active {
+    color: var(--accent);
+  }
+
+  .hook-rail--hover {
+    color: rgb(26 22 19 / 0.3);
+  }
+
+  /* Dashes are anchored at the bottom ("to top"), so the ones near the hook
+     stay still while the line grows or shrinks. */
+  .hook-rail-line {
+    position: absolute;
+    left: 2px;
+    top: 0;
+    width: 1px;
+    height: 0;
+    background-image: repeating-linear-gradient(
+      to top,
+      transparent 0 2px,
+      currentColor 2px 4px
+    );
+  }
+
+  .hook-rail svg {
+    position: absolute;
+    left: 2px;
+    top: 0;
+  }
+
+  [data-ready] .hook-rail {
+    transition: opacity 200ms ease;
+  }
+
+  [data-ready] .hook-rail-line {
+    transition:
+      top 300ms var(--ease-out),
+      height 300ms var(--ease-out);
+  }
+
+  [data-ready] .hook-rail svg {
+    transition: transform 300ms var(--ease-out);
+  }
+
+  /* The hover rail follows the pointer, so it has to keep up with it. */
+  [data-ready] .hook-rail--hover .hook-rail-line {
+    transition:
+      top 200ms var(--ease-out),
+      height 200ms var(--ease-out);
+  }
+
+  [data-ready] .hook-rail--hover svg {
+    transition: transform 200ms var(--ease-out);
+  }
+
+  /* Rails still fade and items still change colour; only the travel goes. */
+  @media (prefers-reduced-motion: reduce) {
+    [data-ready] .hook-rail-line,
+    [data-ready] .hook-rail svg,
+    [data-ready] .hook-rail--hover .hook-rail-line,
+    [data-ready] .hook-rail--hover svg {
+      transition: none;
+    }
+  }
+</style>

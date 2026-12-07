@@ -1,6 +1,7 @@
 ---
 import { render } from "astro:content";
 import type { GetStaticPaths } from "astro";
+import HookToc from "../../components/HookToc.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import Prose from "../../components/Prose.astro";
 import Layout from "../../layouts/Layout.astro";
@@ -16,7 +17,7 @@ export const getStaticPaths: GetStaticPaths = async () => {
 };
 
 const { post } = Astro.props;
-const { Content } = await render(post);
+const { Content, headings } = await render(post);
 ---
 
 <Layout
@@ -51,10 +52,19 @@ const { Content } = await render(post);
 
     <hr />
 
-    <article class="rise">
-      <Prose>
-        <Content />
-      </Prose>
-    </article>
+    <div class="relative">
+      {/* Hangs in the left margin, so the reading column keeps its width. */}
+      <aside class="absolute top-0 right-full mr-12 hidden h-full w-44 xl:block">
+        <div class="sticky top-24">
+          <HookToc headings={headings} />
+        </div>
+      </aside>
+
+      <article class="rise">
+        <Prose>
+          <Content />
+        </Prose>
+      </article>
+    </div>
   </main>
 </Layout>
