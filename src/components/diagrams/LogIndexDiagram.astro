@@ -1,0 +1,653 @@
+---
+/**
+ * "A log and a map", one command at a time. Each run plays out what `kvs`
+ * does: the command is typed at a prompt, its bytes stream onto the end of the
+ * log (the write head moves ahead of them, counting bytes), and the index
+ * points the key at the new command. On the third run `a` is set again: the old
+ * command is struck through but stays in the log, and the arrow for `a` springs
+ * over to the new one.
+ *
+ * One SVG with a fixed viewBox, so it scales with the column. Plain script, no
+ * framework. With reduced motion on, every step jumps straight to its end state.
+ */
+
+/** Log blocks: x where each starts, in viewBox units. Each command is 31 bytes. */
+const BLOCK_X = [30, 210, 390];
+const BLOCK_W = 176;
+const LOG_Y = 96;
+const LOG_H = 48;
+const INDEX_Y = 246;
+const INDEX_H = 44;
+const INDEX_W = 150;
+/** Index cells: center x of `a` and `b`. */
+const CELL_X = { a: 165, b: 435 };
+
+const COMMANDS = [
+  { key: "a", value: "1" },
+  { key: "b", value: "2" },
+  { key: "a", value: "3" },
+];
+---
+
+<figure
+  class="log-index"
+  data-log-index
+  data-config={JSON.stringify({ BLOCK_X, BLOCK_W, LOG_Y, LOG_H, INDEX_Y, CELL_X, COMMANDS })}
+>
+  <svg
+    viewBox="0 0 600 322"
+    role="img"
+    aria-label="Commands are appended to the end of the log on disk, and the index in memory points each key to the offset of its latest command."
+  >
+
+    {/* The prompt, and the raw bytes of the command being written. */}
+    <text class="li-prompt" x="30" y="32">
+      <tspan class="li-dollar">$ </tspan><tspan data-prompt></tspan><tspan class="li-caret" data-caret>▍</tspan>
+    </text>
+    <text class="li-bytes" x="570" y="32" data-bytes></text>
+
+    <text class="li-title" x="30" y="70">log, on disk</text>
+
+    {
+      COMMANDS.map((command, i) => (
+        <>
+          {/* Empty slot, so the log's shape is there before anything lands. */}
+          <rect class="li-slot" x={BLOCK_X[i]} y={LOG_Y} width={BLOCK_W} height={LOG_H} rx="6" />
+          <g class="li-block" data-block={i}>
+            <text class="li-offset" x={BLOCK_X[i] + 2} y={LOG_Y - 10}>
+              {i * 31}
+            </text>
+            <rect class="li-block-fill" x={BLOCK_X[i]} y={LOG_Y} width={BLOCK_W} height={LOG_H} rx="6" />
+            <rect class="li-block-box" x={BLOCK_X[i]} y={LOG_Y} width={BLOCK_W} height={LOG_H} rx="6" />
+            <text class="li-block-label" x={BLOCK_X[i] + BLOCK_W / 2} y={LOG_Y + LOG_H / 2 + 7}>
+              set {command.key} {command.value}
+            </text>
+            <line
+              class="li-strike"
+              x1={BLOCK_X[i] + 14}
+              x2={BLOCK_X[i] + BLOCK_W - 14}
+              y1={LOG_Y + LOG_H / 2}
+              y2={LOG_Y + LOG_H / 2}
+              pathLength="1"
+            />
+          </g>
+        </>
+      ))
+    }
+
+    {/* The write head: the end of the file, where the next command will land. */}
+    <g class="li-head" data-head>
+      <line x1="0" x2="0" y1={LOG_Y - 4} y2={LOG_Y + LOG_H + 4} />
+      <text class="li-head-label" x="0" y={LOG_Y + LOG_H + 22} data-head-label>0</text>
+    </g>
+
+    <text class="li-title" x="30" y={INDEX_Y + INDEX_H + 26}>index, in memory</text>
+
+    <path class="li-arrow" data-arrow="a" pathLength="1" />
+    <path class="li-arrow" data-arrow="b" pathLength="1" />
+    {/* Arrowheads are separate triangles, not markers: a marker scales with the
+        line's width and turns with the curve, so heads came out uneven and tilted.
+        These always point straight up, all the same size, tips at the same height. */}
+    {
+      (["a", "b"] as const).map((key) => (
+        <path
+          class="li-tip"
+          data-tip={key}
+          d={`M-4.5 ${LOG_Y + LOG_H + 11}L0 ${LOG_Y + LOG_H + 4}L4.5 ${LOG_Y + LOG_H + 11}Z`}
+        />
+      ))
+    }
+
+    {
+      (["a", "b"] as const).map((key) => (
+        <g class="li-cell" data-cell={key}>
+          <rect class="li-cell-box" x={CELL_X[key] - INDEX_W / 2} y={INDEX_Y} width={INDEX_W} height={INDEX_H} rx="6" />
+          <text class="li-cell-label" x={CELL_X[key]} y={INDEX_Y + INDEX_H / 2 + 7}>
+            {key} → <tspan data-cell-offset>0</tspan>
+          </text>
+        </g>
+      ))
+    }
+  </svg>
+
+  <figcaption class="li-controls">
+    <p class="li-caption" data-caption aria-live="polite"></p>
+    <button type="button" class="li-button" data-next></button>
+  </figcaption>
+</figure>
+
+<script>
+  // A bundled script runs once per full page load, so the diagram is set up on
+  // `astro:page-load`, which fires on the first load and after every client-side
+  // navigation. Layout numbers come from the figure's `data-config`.
+
+  type Key = "a" | "b";
+  type Command = { key: Key; value: string };
+  type Config = {
+    BLOCK_X: number[];
+    BLOCK_W: number;
+    LOG_Y: number;
+    LOG_H: number;
+    INDEX_Y: number;
+    CELL_X: Record<Key, number>;
+    COMMANDS: Command[];
+  };
+
+  const CAPTIONS = [
+    "The log and the index start empty. Run the first command.",
+    "set a 1 is written at byte 0, and the index points a there.",
+    "set b 2 is written right after it, at byte 31. The index points b there.",
+    "set a 3 goes to the end too, at byte 62. The old a stays in the log, but the index now points a to the new one.",
+  ];
+  const SIZE = 31;
+  const KEYS: Key[] = ["a", "b"];
+
+  const ease = {
+    linear: (t: number) => t,
+    out: (t: number) => 1 - Math.pow(1 - t, 3),
+    /** Overshoots a little, then settles: the spring. */
+    back: (t: number) => 1 + 2.70158 * Math.pow(t - 1, 3) + 1.70158 * Math.pow(t - 1, 2),
+  };
+
+  const json = ({ key, value }: Command) => `{"Set":{"key":"${key}","value":"${value}"}}`;
+  const promptOf = ({ key, value }: Command) => `kvs set ${key} ${value}`;
+
+  function setup(figure: HTMLElement) {
+    if (figure.dataset.ready) return;
+    figure.dataset.ready = "true";
+
+    const { BLOCK_X, BLOCK_W, LOG_Y, LOG_H, INDEX_Y, CELL_X, COMMANDS }: Config = JSON.parse(
+      figure.dataset.config!,
+    );
+    const LAST = COMMANDS.length;
+    const LOG_END = BLOCK_X[LAST - 1] + BLOCK_W;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+    /** x of the end of the log after `count` commands. */
+    const headX = (count: number) => (count < LAST ? BLOCK_X[count] : LOG_END);
+
+    /** Which block a key points to after `step` commands, or null. */
+    const targetOf = (key: Key, step: number) => {
+      let target: number | null = null;
+      COMMANDS.slice(0, step).forEach((command, i) => {
+        if (command.key === key) target = i;
+      });
+      return target as number | null;
+    };
+
+    const arrowPath = (fromX: number, toX: number) => {
+      const y1 = INDEX_Y - 2;
+      const y2 = LOG_Y + LOG_H + 11;
+      return `M${fromX} ${y1}C${fromX} ${y1 - 46} ${toX} ${y2 + 46} ${toX} ${y2}`;
+    };
+
+    const $ = <T extends Element = SVGElement>(selector: string) => figure.querySelector<T>(selector)!;
+    const svg = $<SVGSVGElement>("svg");
+    const prompt = $("[data-prompt]");
+    const bytes = $("[data-bytes]");
+    const head = $("[data-head]");
+    const headLabel = $("[data-head-label]");
+    const caption = $<HTMLElement>("[data-caption]");
+    const button = $<HTMLButtonElement>("[data-next]");
+
+    const blocks = [...figure.querySelectorAll<SVGGElement>("[data-block]")].map((el) => ({
+      el,
+      fill: el.querySelector<SVGElement>(".li-block-fill")!,
+      label: el.querySelector<SVGElement>(".li-block-label")!,
+      strike: el.querySelector<SVGElement>(".li-strike")!,
+    }));
+
+    type Pointer = { arrow: SVGPathElement; tip: SVGElement; cell: SVGElement; offset: SVGElement; x: number };
+    const keys = {} as Record<Key, Pointer>;
+    for (const key of KEYS) {
+      keys[key] = {
+        arrow: $<SVGPathElement>(`[data-arrow="${key}"]`),
+        tip: $(`[data-tip="${key}"]`),
+        cell: $(`[data-cell="${key}"]`),
+        offset: $(`[data-cell="${key}"] [data-cell-offset]`),
+        x: 0,
+      };
+    }
+
+    let step = 0;
+    /** Bumped to cancel the run in progress (Skip). Tweens and waits from an
+     *  older run resolve at once and stop touching the DOM. */
+    let runId = 0;
+    let busy = false;
+
+    const tween = (id: number, ms: number, easing: (t: number) => number, update: (p: number) => void) =>
+      new Promise<void>((resolve) => {
+        const began = performance.now();
+        const frame = (now: number) => {
+          if (id !== runId) return resolve();
+          const t = Math.min(1, (now - began) / ms);
+          update(easing(t));
+          if (t < 1) requestAnimationFrame(frame);
+          else resolve();
+        };
+        requestAnimationFrame(frame);
+      });
+
+    const wait = (id: number, ms: number) =>
+      new Promise<void>((resolve) => setTimeout(resolve, id === runId ? ms : 0));
+
+    const setHead = (x: number, label: number) => {
+      head.style.transform = `translateX(${x}px)`;
+      headLabel.textContent = String(label);
+    };
+
+    const setArrow = (key: Key, toX: number) => {
+      keys[key].x = toX;
+      keys[key].arrow.setAttribute("d", arrowPath(CELL_X[key], toX));
+      keys[key].tip.style.transform = `translateX(${toX}px)`;
+    };
+
+    const highlight = (key: Key, on: boolean) => {
+      keys[key].cell.classList.toggle("is-new", on);
+      keys[key].arrow.classList.toggle("is-new", on);
+      keys[key].tip.classList.toggle("is-new", on);
+    };
+
+    const updateControls = () => {
+      caption.textContent = CAPTIONS[step];
+      button.textContent = step < LAST ? `Run ${promptOf(COMMANDS[step]).replace("kvs ", "")}` : "Start over";
+    };
+
+    /** Puts everything in its end state for `next`, with no animation. */
+    const show = (next: number) => {
+      step = next;
+      figure.toggleAttribute("data-typing", false);
+      blocks.forEach((block, i) => {
+        const written = i < step;
+        block.el.classList.toggle("is-on", written);
+        block.el.classList.toggle("is-settled", written);
+        block.el.classList.toggle("is-new", written && i === step - 1);
+        block.fill.style.transform = written ? "scaleX(1)" : "scaleX(0)";
+        block.label.style.opacity = written ? "1" : "0";
+        const stale = written && targetOf(COMMANDS[i].key, step) !== i;
+        block.el.classList.toggle("is-stale", stale);
+        block.strike.style.strokeDashoffset = stale ? "0" : "1";
+      });
+
+      for (const key of KEYS) {
+        const k = keys[key];
+        const target = targetOf(key, step);
+        const on = target !== null;
+        k.cell.classList.toggle("is-on", on);
+        k.cell.style.transform = "";
+        k.cell.style.opacity = "";
+        k.arrow.classList.toggle("is-on", on);
+        k.arrow.style.strokeDashoffset = "0";
+        k.tip.classList.toggle("is-on", on);
+        k.tip.style.opacity = "";
+        highlight(key, on && COMMANDS[step - 1]?.key === key);
+        if (target !== null) {
+          setArrow(key, BLOCK_X[target] + BLOCK_W / 2);
+          k.offset.textContent = String(target * SIZE);
+        }
+      }
+
+      const last = COMMANDS[step - 1];
+      prompt.textContent = last ? promptOf(last) : "";
+      bytes.textContent = last ? json(last) : "";
+      setHead(headX(step), step * SIZE);
+      updateControls();
+    };
+
+    /** Plays one command, start to finish. Returns early if skipped. */
+    const run = async (id: number) => {
+      const index = step;
+      const command = COMMANDS[index];
+      const block = blocks[index];
+      const k = keys[command.key];
+      const previous = targetOf(command.key, index);
+      const startX = BLOCK_X[index];
+      const raw = json(command);
+      const live = () => id === runId;
+
+      // Clear the previous step's highlights.
+      blocks.forEach((b) => b.el.classList.remove("is-new"));
+      for (const key of KEYS) highlight(key, false);
+      caption.textContent = "";
+
+      // 1. Type the command at the prompt.
+      figure.toggleAttribute("data-typing", true);
+      prompt.textContent = "";
+      bytes.textContent = "";
+      for (const char of promptOf(command)) {
+        if (!live()) return;
+        prompt.textContent += char;
+        await wait(id, char === " " ? 70 : 38);
+      }
+      await wait(id, 220);
+      if (!live()) return;
+
+      // 2. Stream the bytes onto the end of the log, at a constant rate: the
+      //    block fills, the raw JSON fills in, and the write head counts bytes.
+      block.el.classList.add("is-on", "is-new");
+      block.el.classList.remove("is-settled");
+      await tween(id, 820, ease.linear, (p) => {
+        block.fill.style.transform = `scaleX(${p})`;
+        bytes.textContent = raw.slice(0, Math.round(p * raw.length));
+        setHead(startX + p * (headX(index + 1) - startX), index * SIZE + Math.round(p * SIZE));
+      });
+      if (!live()) return;
+      figure.toggleAttribute("data-typing", false);
+
+      // 3. The command lands: its label fades in, and the fresh teal cools to cream.
+      block.el.classList.add("is-settled");
+      await tween(id, 220, ease.out, (p) => (block.label.style.opacity = String(p)));
+      if (!live()) return;
+
+      // 4. The index points the key at the new command.
+      highlight(command.key, true);
+      const toX = startX + BLOCK_W / 2;
+
+      if (previous === null) {
+        // A new key: its cell fades and grows in, and the arrow draws itself up to the block.
+        k.offset.textContent = String(index * SIZE);
+        k.cell.classList.add("is-on");
+        setArrow(command.key, toX);
+        k.arrow.style.strokeDashoffset = "1";
+        k.arrow.classList.add("is-on");
+        k.tip.style.opacity = "0";
+        k.tip.classList.add("is-on");
+        tween(id, 260, ease.out, (p) => {
+          k.cell.style.opacity = String(p);
+          k.cell.style.transform = `scale(${0.95 + 0.05 * p})`;
+        });
+        await wait(id, 120);
+        await tween(id, 520, ease.out, (p) => (k.arrow.style.strokeDashoffset = String(1 - p)));
+        if (!live()) return;
+        await tween(id, 140, ease.out, (p) => (k.tip.style.opacity = String(p)));
+      } else {
+        // An overwrite: the old command is struck through, but stays in the log.
+        const old = blocks[previous];
+        old.el.classList.add("is-stale");
+        await tween(id, 380, ease.out, (p) => (old.strike.style.strokeDashoffset = String(1 - p)));
+        if (!live()) return;
+
+        // Then the arrow springs over to the new command, and the offset counts up.
+        const fromX = k.x;
+        const from = previous * SIZE;
+        const to = index * SIZE;
+        await tween(id, 780, ease.back, (p) => {
+          setArrow(command.key, fromX + (toX - fromX) * p);
+          k.offset.textContent = String(Math.round(from + (to - from) * Math.min(1, p)));
+        });
+        if (!live()) return;
+      }
+
+      show(index + 1);
+    };
+
+    /** Fades the drawing out, resets it, and fades it back in. */
+    const startOver = async () => {
+      const out = svg.animate([{ opacity: 1 }, { opacity: 0 }], {
+        duration: 200,
+        easing: "cubic-bezier(0.23, 1, 0.32, 1)",
+        fill: "forwards",
+      });
+      await out.finished;
+      show(0);
+      out.cancel();
+      svg.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
+    };
+
+    button.addEventListener("click", async () => {
+      // Pressing during a run skips straight to the end of that step.
+      if (busy) {
+        runId++;
+        busy = false;
+        show(step + 1);
+        return;
+      }
+
+      // Reduced motion: no movement, just a soft fade into the next state.
+      if (reduced.matches) {
+        show(step < LAST ? step + 1 : 0);
+        svg.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
+        return;
+      }
+
+      if (step === LAST) {
+        await startOver();
+        return;
+      }
+
+      const id = ++runId;
+      busy = true;
+      button.textContent = "Skip";
+      await run(id);
+      if (id === runId) busy = false;
+    });
+
+    show(0);
+  }
+
+  document.addEventListener("astro:page-load", () => {
+    document.querySelectorAll<HTMLElement>("[data-log-index]").forEach(setup);
+  });
+</script>
+
+<style>
+  .log-index {
+    margin-block: 2em;
+    border: 1px dashed var(--rule);
+    border-radius: 12px;
+    padding: 1rem 1rem 0.75rem;
+  }
+
+  svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    font-family: var(--font-mono);
+    overflow: visible;
+  }
+
+  .li-prompt {
+    font-size: 16px;
+    fill: var(--fg);
+  }
+
+  .li-dollar {
+    fill: var(--accent-text);
+  }
+
+  .li-caret {
+    fill: var(--accent);
+    animation: li-blink 1.1s steps(1) infinite;
+  }
+
+  [data-typing] .li-caret {
+    animation: none;
+  }
+
+  @keyframes li-blink {
+    50% {
+      opacity: 0;
+    }
+  }
+
+  .li-bytes {
+    font-size: 13px;
+    text-anchor: end;
+    fill: var(--accent-text);
+  }
+
+  .li-title {
+    font-size: 14px;
+    fill: var(--color-ink-600);
+  }
+
+  .li-slot {
+    fill: none;
+    stroke: var(--rule);
+    stroke-dasharray: 3 3;
+  }
+
+  /* Blocks, cells and arrows stay hidden until written. */
+  .li-block:not(.is-on),
+  .li-cell:not(.is-on),
+  .li-arrow:not(.is-on),
+  .li-tip:not(.is-on) {
+    visibility: hidden;
+  }
+
+  .li-block,
+  .li-cell {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+
+  .li-block.is-stale {
+    opacity: 0.4;
+    transition: opacity 380ms ease;
+  }
+
+  .li-offset {
+    font-size: 14px;
+    fill: var(--accent-text);
+  }
+
+  .li-block-fill {
+    fill: var(--color-accent-100);
+    transform-box: fill-box;
+    transform-origin: left center;
+    transition: fill 900ms ease;
+  }
+
+  /* Fresh bytes are teal; once the command lands they cool down to the page's cream. */
+  .li-block.is-settled .li-block-fill {
+    fill: var(--surface);
+  }
+
+  .li-block-box,
+  .li-cell-box {
+    fill: none;
+    stroke: rgb(26 22 19 / 0.25);
+    transition: stroke 320ms ease;
+  }
+
+  .li-cell-box {
+    fill: var(--surface);
+  }
+
+  .li-block.is-new .li-block-box,
+  .li-cell.is-new .li-cell-box {
+    stroke: var(--accent);
+    stroke-width: 1.5;
+  }
+
+  .li-block-label,
+  .li-cell-label {
+    font-size: 19px;
+    text-anchor: middle;
+    fill: var(--fg);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .li-strike {
+    stroke: var(--fg);
+    stroke-width: 1.5;
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+  }
+
+  .li-head line {
+    stroke: var(--accent);
+    stroke-width: 2;
+  }
+
+  .li-head-label {
+    font-size: 13px;
+    text-anchor: middle;
+    fill: var(--accent-text);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .li-arrow {
+    fill: none;
+    stroke: rgb(26 22 19 / 0.45);
+    stroke-width: 1.25;
+    stroke-dasharray: 1;
+  }
+
+  .li-arrow.is-new {
+    stroke: var(--accent);
+  }
+
+  .li-tip {
+    fill: rgb(26 22 19 / 0.45);
+  }
+
+  .li-tip.is-new {
+    fill: var(--accent);
+  }
+
+  .li-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    margin-top: 0.75rem;
+    border-top: 1px dashed var(--rule);
+    padding-top: 0.75rem;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.6;
+  }
+
+  .li-caption {
+    flex: 1 1 18rem;
+    min-height: 3.2em;
+    margin: 0;
+    color: rgb(26 22 19 / 0.7);
+  }
+
+  .li-button {
+    border: 1px solid var(--fg);
+    border-radius: 6px;
+    padding: 0.35rem 0.75rem;
+    color: var(--bg);
+    background: var(--fg);
+    cursor: pointer;
+    white-space: nowrap;
+    transition:
+      background-color 200ms ease,
+      border-color 200ms ease,
+      transform 160ms var(--ease-out),
+      opacity 200ms ease;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .li-button:hover {
+      background: var(--accent-text);
+      border-color: var(--accent-text);
+    }
+  }
+
+  .li-button:active {
+    transform: scale(0.96);
+  }
+
+  .li-button:focus-visible {
+    outline: 1px dashed var(--accent);
+    outline-offset: 3px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .li-caret {
+      animation: none;
+    }
+    .li-block.is-stale,
+    .li-block-fill,
+    .li-block-box,
+    .li-cell-box,
+    .li-button {
+      transition: none;
+    }
+  }
+</style>
