@@ -1,0 +1,284 @@
+---
+/**
+ * Compaction, in three moves: the live commands are copied into
+ * kvs.log.compact (and the index gets their new positions), the new file is
+ * renamed over kvs.log, and the reader and writer are reopened, so the old
+ * file loses its last handles and the OS deletes it.
+ */
+import DiagramFrame from "./DiagramFrame.astro";
+
+const OLD_Y = 70;
+const NEW_Y = 200;
+const ROW_GAP = NEW_Y - OLD_Y;
+const H = 44;
+const INDEX_Y = 284;
+const INDEX_H = 40;
+const INDEX_W = 160;
+
+/** 31 bytes per set, 18 for the rm: 142 bytes, 80 of them stale. */
+const OLD = [
+  { label: "set a 1", x: 30, w: 100, pos: 0, stale: true },
+  { label: "set b 2", x: 134, w: 100, pos: 31, stale: true },
+  { label: "set a 3", x: 238, w: 100, pos: 62 },
+  { label: "rm b", x: 342, w: 58, pos: 93, stale: true },
+  { label: "set c 4", x: 404, w: 100, pos: 111 },
+];
+/** The live commands in the new file, and where each was copied from. */
+const NEW = [
+  { label: "set a 3", x: 30, w: 100, pos: 0, from: 238 },
+  { label: "set c 4", x: 134, w: 100, pos: 31, from: 404 },
+];
+const CELLS = [
+  { key: "a", x: 110, before: 62, after: 0 },
+  { key: "c", x: 290, before: 111, after: 31 },
+];
+---
+
+<DiagramFrame name="compaction" config={{ ROW_GAP, CELLS }}>
+  <svg
+    viewBox="0 0 600 366"
+    role="img"
+    aria-label="Compaction copies only the live commands, set a 3 and set c 4, into kvs.log.compact and updates the index with their new positions. The new file is renamed over kvs.log, and reopening the reader and writer lets the OS delete the old file."
+  >
+    {/* The old file. */}
+    <g class="cp-row-old" data-row="old">
+      <text class="d-title cp-name is-on" x="30" y="40" data-name="old">kvs.log</text>
+      <text class="d-title cp-name" x="30" y="40" data-name="orphan">old file, no name</text>
+      {
+        OLD.map((command) => (
+          <g class:list={["cp-block", { "is-stale": command.stale }]} data-old={command.stale ? undefined : ""}>
+            <text class="d-offset" x={command.x + 2} y={OLD_Y - 10}>
+              {command.pos}
+            </text>
+            <rect class="d-box" x={command.x} y={OLD_Y} width={command.w} height={H} rx="6" />
+            <text class="d-label cp-label" x={command.x + command.w / 2} y={OLD_Y + H / 2 + 5}>
+              {command.label}
+            </text>
+            {command.stale && (
+              <line
+                class="d-strike"
+                x1={command.x + 10}
+                x2={command.x + command.w - 10}
+                y1={OLD_Y + H / 2}
+                y2={OLD_Y + H / 2}
+              />
+            )}
+          </g>
+        ))
+      }
+      <text class="cp-size" x="504" y={OLD_Y + H + 22}>142 bytes, 80 stale</text>
+    </g>
+
+    {/* The new file. */}
+    <g class="cp-row-new" data-row="new">
+      <text class="d-title cp-name" x="30" y={NEW_Y - 30} data-name="compact">kvs.log.compact</text>
+      <text class="d-title cp-name" x="30" y={NEW_Y - 30} data-name="renamed">kvs.log</text>
+      {
+        NEW.map((command) => (
+          <>
+            <rect class="d-slot" x={command.x} y={NEW_Y} width={command.w} height={H} rx="6" />
+            <g class="cp-block cp-copy" data-new data-dx={command.from - command.x}>
+              <text class="d-offset" x={command.x + 2} y={NEW_Y - 10}>
+                {command.pos}
+              </text>
+              <rect class="d-box" x={command.x} y={NEW_Y} width={command.w} height={H} rx="6" />
+              <text class="d-label cp-label" x={command.x + command.w / 2} y={NEW_Y + H / 2 + 5}>
+                {command.label}
+              </text>
+            </g>
+          </>
+        ))
+      }
+      <text class="cp-size" x="234" y={NEW_Y + H + 22}>62 bytes</text>
+    </g>
+
+    {/* The open handles: they follow the file, not the name. */}
+    <g class="cp-handles" data-handles>
+      {
+        ["reader", "writer"].map((name, i) => (
+          <g class="cp-handle">
+            <rect x={436 + i * 70} y="25" width="64" height="22" rx="11" />
+            <text x={468 + i * 70} y="40">
+              {name}
+            </text>
+          </g>
+        ))
+      }
+    </g>
+
+    {
+      CELLS.map((cell) => (
+        <g class="cp-cell" data-cell={cell.key}>
+          <rect class="d-box" x={cell.x - INDEX_W / 2} y={INDEX_Y} width={INDEX_W} height={INDEX_H} rx="6" />
+          <text class="d-label" x={cell.x} y={INDEX_Y + INDEX_H / 2 + 6}>
+            {cell.key} → <tspan data-cell-offset>{cell.before}</tspan>
+          </text>
+        </g>
+      ))
+    }
+    <text class="d-title" x="30" y={INDEX_Y + INDEX_H + 28}>index, in memory</text>
+  </svg>
+</DiagramFrame>
+
+<script>
+  import { EASE_IN_OUT, mount, timeline } from "./stepper";
+
+  type Config = { ROW_GAP: number; CELLS: { key: string; before: number; after: number }[] };
+
+  const COPY_MS = 760;
+  const COPY_STAGGER = 160;
+
+  const STEPS = [
+    {
+      caption: "The log has 5 commands, but only set a 3 and set c 4 still matter. 80 of its 142 bytes are stale.",
+      button: "Copy the live commands",
+    },
+    {
+      caption: "Only the live commands are copied into kvs.log.compact, and the index gets their new positions.",
+      button: "Rename",
+    },
+    {
+      caption: "kvs.log.compact is renamed over kvs.log. The name now points to the clean file, but the reader and writer still point to the old one.",
+      button: "Reopen the handles",
+    },
+    {
+      caption: "Reopening moves the reader and writer to the new file. The old one has no handles left, so the OS deletes it: 62 bytes instead of 142.",
+      button: "Start over",
+    },
+  ];
+
+  mount("compaction", (figure) => {
+    const { ROW_GAP, CELLS }: Config = JSON.parse(figure.dataset.config!);
+    const $ = <T extends Element = SVGElement>(selector: string) => figure.querySelector<T>(selector)!;
+    const live = [...figure.querySelectorAll<SVGGElement>("[data-old]")];
+    const copies = [...figure.querySelectorAll<SVGGElement>("[data-new]")];
+    const oldRow = $("[data-row='old']");
+    const newRow = $("[data-row='new']");
+    const names = {
+      old: $("[data-name='old']"),
+      orphan: $("[data-name='orphan']"),
+      compact: $("[data-name='compact']"),
+      renamed: $("[data-name='renamed']"),
+    };
+    const handles = $<SVGGElement>("[data-handles]");
+    const cells = CELLS.map((cell) => {
+      const el = $(`[data-cell='${cell.key}']`);
+      return { ...cell, el, offset: el.querySelector("[data-cell-offset]")! };
+    });
+    const tl = timeline();
+
+    const render = (step: number, animate: boolean) => {
+      tl.reset();
+      copies.forEach((copy) => copy.getAnimations().forEach((animation) => animation.cancel()));
+
+      // 1. Copy: the live commands light up, and copies drop into the new file.
+      live.forEach((block) => block.classList.toggle("is-new", step === 1));
+      newRow.classList.toggle("is-on", step >= 1);
+      copies.forEach((copy, i) => {
+        copy.classList.toggle("is-new", step === 1);
+        if (!(animate && step === 1)) return;
+        const dx = Number(copy.dataset.dx);
+        copy.animate(
+          [
+            { transform: `translate(${dx}px, ${-ROW_GAP}px)`, opacity: 0 },
+            { transform: `translate(${dx}px, ${-ROW_GAP + 6}px)`, opacity: 1, offset: 0.15 },
+            { transform: "translate(0, 0)", opacity: 1 },
+          ],
+          { duration: COPY_MS, delay: 180 + i * COPY_STAGGER, easing: EASE_IN_OUT, fill: "backwards" },
+        );
+      });
+      cells.forEach((cell, i) => {
+        cell.el.classList.toggle("is-new", step === 1);
+        const value = step >= 1 ? cell.after : cell.before;
+        if (animate && step === 1) {
+          tl.count(cell.offset, cell.before, cell.after, 480, 180 + i * COPY_STAGGER + COPY_MS - 200);
+        } else cell.offset.textContent = String(value);
+      });
+
+      // 2. Rename: the new file takes the name; the old one is left without one.
+      names.old.classList.toggle("is-on", step < 2);
+      names.orphan.classList.toggle("is-on", step >= 2);
+      names.compact.classList.toggle("is-on", step === 1);
+      names.renamed.classList.toggle("is-on", step >= 2);
+
+      // 3. Reopen: the handles move to the new file, and the old file goes away.
+      handles.style.transform = step >= 3 ? `translateY(${ROW_GAP}px)` : "";
+      oldRow.classList.toggle("is-gone", step >= 3);
+    };
+
+    return { steps: STEPS, render };
+  });
+</script>
+
+<style>
+  .cp-label {
+    font-size: 15px;
+  }
+
+  .cp-block.is-stale {
+    opacity: 0.4;
+  }
+
+  .cp-name {
+    opacity: 0;
+    transition: opacity 260ms ease;
+  }
+
+  .cp-name.is-on {
+    opacity: 1;
+    transition-delay: 120ms;
+  }
+
+  .cp-size {
+    font-size: 12px;
+    text-anchor: end;
+    fill: var(--color-ink-600);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cp-row-new {
+    opacity: 0;
+    transition: opacity 260ms ease;
+  }
+
+  .cp-row-new.is-on {
+    opacity: 1;
+  }
+
+  .cp-row-old {
+    transition:
+      opacity 420ms ease 380ms,
+      transform 520ms var(--ease-out) 380ms;
+  }
+
+  /* Deleted: only a faint ghost stays, so the space doesn't read as broken. */
+  .cp-row-old.is-gone {
+    opacity: 0.12;
+    transform: translateY(-4px);
+  }
+
+  /* Opaque border, so the dashed slot underneath doesn't show through. */
+  .cp-copy .d-box {
+    stroke: var(--color-ink-400);
+  }
+
+  .cp-copy.is-new .d-box {
+    stroke: var(--accent);
+    stroke-width: 1.5;
+  }
+
+  .cp-handles {
+    transition: transform 720ms cubic-bezier(0.34, 1.32, 0.64, 1);
+  }
+
+  .cp-handle rect {
+    fill: var(--color-accent-50);
+    stroke: var(--accent);
+  }
+
+  .cp-handle text {
+    font-size: 12px;
+    text-anchor: middle;
+    fill: var(--accent-text);
+  }
+</style>
