@@ -1,0 +1,243 @@
+---
+/**
+ * Replaying the log on startup. A read head walks the log one command at a
+ * time; each command is parsed, travels down to the index as a value, updates
+ * it, and is dropped. The log covers the three cases: a new key, an overwrite
+ * (set a again) and a removal (rm b).
+ */
+import DiagramFrame from "./DiagramFrame.astro";
+
+const LOG_Y = 70;
+const LOG_H = 44;
+const INDEX_Y = 214;
+const INDEX_H = 44;
+const INDEX_W = 150;
+const CELL_X = { a: 165, b: 435 };
+/** Where the parsed command travels: just under the log, just above the index. */
+const CHIP_Y = [LOG_Y + LOG_H + 34, INDEX_Y - 20];
+
+/** 31 bytes per set, 18 for the rm ({"Rm":{"key":"b"}}); widths follow. */
+const COMMANDS = [
+  { label: "set a 1", parsed: "Set(a, 1)", key: "a", x: 30, w: 128, pos: 0 },
+  { label: "set b 2", parsed: "Set(b, 2)", key: "b", x: 162, w: 128, pos: 31 },
+  { label: "set a 3", parsed: "Set(a, 3)", key: "a", x: 294, w: 128, pos: 62 },
+  { label: "rm b", parsed: "Rm(b)", key: "b", x: 426, w: 74, pos: 93, rm: true },
+];
+---
+
+<DiagramFrame name="replay" config={{ COMMANDS, CELL_X, CHIP_Y }}>
+  <svg
+    viewBox="0 0 600 300"
+    role="img"
+    aria-label="On startup, kvs reads the log one command at a time and applies each one to the index: new keys are added, an overwrite moves the key's pointer, and a removal deletes the key."
+  >
+    <text class="d-title" x="30" y="36">log, on disk</text>
+
+    {
+      COMMANDS.map((command, i) => (
+        <g class="rp-block" data-block={i}>
+          <text class="d-offset" x={command.x + 2} y={LOG_Y - 10}>
+            {command.pos}
+          </text>
+          <rect class="d-box" x={command.x} y={LOG_Y} width={command.w} height={LOG_H} rx="6" />
+          <text class="d-label" x={command.x + command.w / 2} y={LOG_Y + LOG_H / 2 + 6}>
+            {command.label}
+          </text>
+        </g>
+      ))
+    }
+
+    {/* The read head, under the command being read. */}
+    <path
+      class="rp-head"
+      data-head
+      d={`M-6 ${LOG_Y + LOG_H + 15}L0 ${LOG_Y + LOG_H + 6}L6 ${LOG_Y + LOG_H + 15}Z`}
+    />
+
+    {/* The parsed command, on its way from the log to the index. */}
+    <g class="rp-chip" data-chip>
+      <rect x="-50" y="-14" width="100" height="28" rx="14" />
+      <text x="0" y="4.5" data-chip-text></text>
+    </g>
+
+    {
+      (["a", "b"] as const).map((key) => (
+        <g class="rp-cell" data-cell={key}>
+          <rect class="d-box" x={CELL_X[key] - INDEX_W / 2} y={INDEX_Y} width={INDEX_W} height={INDEX_H} rx="6" />
+          <text class="d-label" x={CELL_X[key]} y={INDEX_Y + INDEX_H / 2 + 6}>
+            {key} → <tspan data-cell-offset>0</tspan>
+          </text>
+          <line
+            class="d-strike rp-strike"
+            x1={CELL_X[key] - INDEX_W / 2 + 18}
+            x2={CELL_X[key] + INDEX_W / 2 - 18}
+            y1={INDEX_Y + INDEX_H / 2}
+            y2={INDEX_Y + INDEX_H / 2}
+            pathLength="1"
+          />
+        </g>
+      ))
+    }
+
+    <text class="d-title" x="30" y={INDEX_Y + INDEX_H + 30}>index, in memory</text>
+  </svg>
+</DiagramFrame>
+
+<script>
+  import { EASE_IN_OUT, mount, timeline } from "./stepper";
+
+  type Command = { label: string; parsed: string; key: string; x: number; w: number; pos: number; rm?: boolean };
+  type Config = { COMMANDS: Command[]; CELL_X: Record<string, number>; CHIP_Y: [number, number] };
+
+  const STEPS = [
+    { caption: "kvs opens. The log is on disk, and the index in memory is empty.", button: "Read the first command" },
+    { caption: "set a 1, at byte 0. a isn't in the index yet, so a → 0 is added.", button: "Read the next one" },
+    { caption: "set b 2, at byte 31. b → 31 is added.", button: "Read the next one" },
+    { caption: "set a 3, at byte 62. a is already there, so its pointer moves to 62.", button: "Read the last one" },
+    { caption: "rm b, at byte 93. b is removed from the index. The log is done, and the index is rebuilt.", button: "Start over" },
+  ];
+
+  mount("replay", (figure) => {
+    const { COMMANDS, CELL_X, CHIP_Y }: Config = JSON.parse(figure.dataset.config!);
+    const keys = Object.keys(CELL_X);
+    const blocks = [...figure.querySelectorAll<SVGGElement>("[data-block]")];
+    const head = figure.querySelector<SVGElement>("[data-head]")!;
+    const chip = figure.querySelector<SVGGElement>("[data-chip]")!;
+    const chipText = figure.querySelector<SVGElement>("[data-chip-text]")!;
+    const cells = Object.fromEntries(
+      keys.map((key) => {
+        const el = figure.querySelector<SVGGElement>(`[data-cell="${key}"]`)!;
+        return [key, { el, offset: el.querySelector<SVGElement>("[data-cell-offset]")! }];
+      }),
+    );
+    const tl = timeline();
+    const center = (command: Command) => command.x + command.w / 2;
+
+    /** The index after `step` commands: key → offset, or null once removed. */
+    const indexAt = (step: number) => {
+      const index: Record<string, number | null> = {};
+      COMMANDS.slice(0, step).forEach((command) => (index[command.key] = command.rm ? null : command.pos));
+      return index;
+    };
+
+    const render = (step: number, animate: boolean) => {
+      tl.reset();
+      chip.getAnimations().forEach((animation) => animation.cancel());
+      const current = COMMANDS[step - 1];
+
+      blocks.forEach((block, i) => {
+        block.classList.toggle("is-read", i < step);
+        block.classList.toggle("is-new", i === step - 1);
+      });
+      head.classList.toggle("is-on", step > 0);
+      head.style.transform = `translateX(${center(current ?? COMMANDS[0])}px)`;
+
+      const applyIndex = () => {
+        const now = indexAt(step);
+        const before = indexAt(step - 1);
+        for (const key of keys) {
+          const { el, offset } = cells[key];
+          const value = now[key];
+          const touched = current?.key === key;
+          el.classList.toggle("is-on", key in now);
+          el.classList.toggle("is-gone", value === null);
+          el.classList.toggle("is-new", touched);
+          if (value === null || value === undefined) continue;
+          const was = before[key];
+          if (animate && touched && typeof was === "number") tl.count(offset, was, value, 520);
+          else offset.textContent = String(value);
+        }
+      };
+
+      if (!animate || !current) return applyIndex();
+
+      // The command is parsed under the head, travels down to its key's cell,
+      // and is dropped as the index takes it in.
+      for (const key of keys) cells[key].el.classList.remove("is-new");
+      chipText.textContent = current.parsed;
+      const [y1, y2] = CHIP_Y;
+      const x1 = center(current);
+      const x2 = CELL_X[current.key];
+      chip.animate(
+        [
+          { transform: `translate(${x1}px, ${y1 - 8}px) scale(0.95)`, opacity: 0 },
+          { transform: `translate(${x1}px, ${y1}px) scale(1)`, opacity: 1, offset: 0.22 },
+          { transform: `translate(${x2}px, ${y2}px) scale(1)`, opacity: 1, offset: 0.72 },
+          { transform: `translate(${x2}px, ${y2 + 6}px) scale(0.95)`, opacity: 0 },
+        ],
+        { duration: 1050, easing: EASE_IN_OUT },
+      );
+      tl.at(720, applyIndex);
+    };
+
+    return { steps: STEPS, render };
+  });
+</script>
+
+<style>
+  .rp-block .d-box {
+    fill: var(--bg);
+  }
+
+  /* Read commands cool down to cream; the one under the head is outlined. */
+  .rp-block.is-read .d-box {
+    fill: var(--surface);
+  }
+
+  .rp-head {
+    fill: var(--accent);
+    opacity: 0;
+    transition:
+      transform 480ms var(--ease-out),
+      opacity 200ms ease;
+  }
+
+  .rp-head.is-on {
+    opacity: 1;
+  }
+
+  .rp-chip {
+    opacity: 0;
+  }
+
+  .rp-chip rect {
+    fill: var(--color-accent-50);
+    stroke: var(--accent);
+  }
+
+  .rp-chip text {
+    font-size: 14px;
+    text-anchor: middle;
+    fill: var(--accent-text);
+  }
+
+  .rp-cell {
+    transform-box: fill-box;
+    transform-origin: center;
+    transition:
+      opacity 280ms ease,
+      transform 280ms var(--ease-out);
+  }
+
+  .rp-cell:not(.is-on) {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+
+  /* A removed key: struck through first, then it fades out. */
+  .rp-strike {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    transition: stroke-dashoffset 360ms var(--ease-out);
+  }
+
+  .rp-cell.is-gone .rp-strike {
+    stroke-dashoffset: 0;
+  }
+
+  .rp-cell.is-gone {
+    opacity: 0;
+    transform: scale(0.95);
+    transition-delay: 520ms;
+  }
+</style>
