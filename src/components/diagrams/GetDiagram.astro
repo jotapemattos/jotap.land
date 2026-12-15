@@ -8,9 +8,9 @@ import DiagramFrame from "./DiagramFrame.astro";
 
 const BLOCK_X = [30, 210, 390];
 const BLOCK_W = 176;
-const LOG_Y = 196;
+const LOG_Y = 96;
 const LOG_H = 48;
-const INDEX_Y = 82;
+const INDEX_Y = 192;
 const INDEX_H = 44;
 const COMMANDS = ["set a 1", "set b 2", "set a 3"];
 const CELLS = [
@@ -25,23 +25,11 @@ const TARGET = 2;
   config={{ READ_FROM: BLOCK_X[TARGET], READ_TO: BLOCK_X[TARGET] + BLOCK_W, LOG_START: BLOCK_X[0] }}
 >
   <svg
-    viewBox="0 0 600 334"
+    viewBox="0 0 600 340"
     role="img"
     aria-label="get a: the index gives the position of a's command, 31 bytes at byte 62. The reader seeks straight to byte 62, reads 31 bytes, and deserializes them into the value 3."
   >
     <text class="gt-prompt" x="30" y="32"><tspan class="gt-dollar">$ </tspan>kvs get a</text>
-
-    <text class="d-title" x="30" y={INDEX_Y - 12}>index, in memory</text>
-    {
-      CELLS.map((cell) => (
-        <g class="gt-cell" data-cell={cell.key}>
-          <rect class="d-box" x={cell.x} y={INDEX_Y} width="260" height={INDEX_H} rx="6" />
-          <text class="d-label gt-cell-label" x={cell.x + 130} y={INDEX_Y + INDEX_H / 2 + 5}>
-            {cell.text}
-          </text>
-        </g>
-      ))
-    }
 
     <text class="d-title" x="30" y={LOG_Y - 34}>log, on disk</text>
     {
@@ -67,8 +55,20 @@ const TARGET = 2;
       <text x="0" y={LOG_Y + LOG_H + 22}>byte <tspan data-head-byte>0</tspan></text>
     </g>
 
-    <text class="gt-bytes" x="30" y="300" data-bytes></text>
-    <text class="gt-decoded" x="30" y="326" data-decoded>
+    {
+      CELLS.map((cell) => (
+        <g class="gt-cell" data-cell={cell.key}>
+          <rect class="d-box" x={cell.x} y={INDEX_Y} width="260" height={INDEX_H} rx="6" />
+          <text class="d-label gt-cell-label" x={cell.x + 130} y={INDEX_Y + INDEX_H / 2 + 5}>
+            {cell.text}
+          </text>
+        </g>
+      ))
+    }
+    <text class="d-title" x="30" y={INDEX_Y + INDEX_H + 30}>index, in memory</text>
+
+    <text class="gt-bytes" x="30" y="304" data-bytes></text>
+    <text class="gt-decoded" x="30" y="330" data-decoded>
       → Set {"{"} key: "a", value: "3" {"}"} → <tspan class="gt-result">Some("3")</tspan>
     </text>
   </svg>
