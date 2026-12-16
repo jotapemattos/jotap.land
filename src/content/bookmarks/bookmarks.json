@@ -1,6 +1,16 @@
 {
-  "lastUpdate": "2026-12-02T22:36:08.099Z",
+  "lastUpdate": "2026-12-16T00:34:13.932Z",
   "data": [
+    {
+      "id": "b16eb87f-f334-4d17-bca0-c44ac96b5265",
+      "title": "How To Be A Great Engineer In The AI Era | Mitchell Hashimoto",
+      "url": "https://www.youtube.com/watch?v=qHrXR1KYVjg",
+      "savedAt": "2026-12-16T00:13:06.071+00:00",
+      "description": null,
+      "tags": [
+        "talks"
+      ]
+    },
     {
       "id": "7caa912a-160c-476b-a073-98c61a8d1329",
       "title": "Interview with Vinesh Rajpurohit, Founding Engineer @Nile",
