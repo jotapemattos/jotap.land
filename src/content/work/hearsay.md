@@ -4,6 +4,16 @@ tagline: "Is it me, or is it them? What status pages claim, next to what your ow
 description: "A dashboard for the web and the terminal that puts what vendors' status pages claim next to what your own probes see."
 pubDate: 2026-12-23
 status: live
+stack:
+  [
+    "TypeScript",
+    "Effect",
+    "Effect UI",
+    "OpenTUI",
+    "Bun",
+    "Vite",
+    "Cloudflare Workers",
+  ]
 tags: ["effect", "monitoring"]
 repoUrl: "https://github.com/jotapemattos/hearsay"
 liveUrl: "https://hearsay.jotapemattos-dev.workers.dev"
@@ -21,16 +31,6 @@ It runs in the browser and in the terminal.
 ## Why I built it
 
 I wanted to study [Effect](https://effect.website).
-
-## Technologies
-
-- **TypeScript**: the language for all of it
-- **Effect**: the requests, timeouts, errors and data schemas
-- **Effect UI**: the interface of both apps
-- **OpenTUI**: draws the terminal app
-- **Bun**: runs the terminal app, and manages packages and scripts
-- **Vite**: builds the web app
-- **Cloudflare Workers**: hosts the web app as static files
 
 ## Try it
 
