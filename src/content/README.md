@@ -33,7 +33,7 @@ description: "Longer blurb."   # optional
 pubDate: 2026-08-27            # required — the listing sorts by it, newest first
 role: "Software Engineer"      # optional — reads as a case
 status: live                   # optional — live | wip | archived
-stack: ["TypeScript"]          # optional — renders the "details" frame
+stack: ["TypeScript"]          # optional — renders the "Technologies" column
 tags: ["backend"]              # optional
 repoUrl: "https://…"           # optional
 liveUrl: "https://…"           # optional
