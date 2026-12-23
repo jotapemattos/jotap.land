@@ -109,10 +109,98 @@ const hasDetails = stack.length > 0 || repoUrl || liveUrl;
       )
     }
 
-    <article class="rise">
+    <article class="rise" data-copy-code>
       <Prose>
         <Content />
       </Prose>
     </article>
   </main>
 </Layout>
+
+<script>
+  /** How long the button says "Copied", in ms. */
+  const CONFIRM = 1600;
+
+  function setup(pre: HTMLPreElement) {
+    if (pre.parentElement?.hasAttribute("data-code")) return;
+
+    const block = document.createElement("div");
+    block.toggleAttribute("data-code", true);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "copy-code";
+    button.textContent = "Copy";
+    button.setAttribute("aria-label", "Copy code");
+    // Announces the result: the button's own name stays "Copy code".
+    const status = document.createElement("span");
+    status.className = "sr-only";
+    status.setAttribute("role", "status");
+
+    pre.replaceWith(block);
+    block.append(pre, button, status);
+
+    let timer = 0;
+    const say = (message: string) => {
+      button.textContent = message;
+      status.textContent = message;
+      clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        button.textContent = "Copy";
+        status.textContent = "";
+      }, CONFIRM);
+    };
+
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(pre.textContent.trimEnd());
+        say("Copied");
+      } catch {
+        say("Couldn't copy");
+      }
+    });
+  }
+
+  // Fires on the first load and after every client-side navigation.
+  document.addEventListener("astro:page-load", () =>
+    document
+      .querySelectorAll<HTMLPreElement>("[data-copy-code] pre")
+      .forEach(setup),
+  );
+</script>
+
+<style is:global>
+  [data-code] {
+    position: relative;
+  }
+
+  /* Room for the button, so a long line wraps before it. */
+  [data-code] pre {
+    padding-right: 5rem;
+  }
+
+  .copy-code {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    min-height: 44px;
+    padding: 0 0.75rem;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--color-ink-700);
+    background-color: var(--bg);
+    cursor: pointer;
+    transition:
+      color 200ms ease,
+      transform 160ms var(--ease-out);
+  }
+
+  .copy-code:active {
+    transform: scale(0.97);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .copy-code:hover {
+      color: var(--accent-text);
+    }
+  }
+</style>
