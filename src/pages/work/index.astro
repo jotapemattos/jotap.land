@@ -7,10 +7,7 @@ import { getWork, isoDate } from "../../lib/content";
 const entries = await getWork();
 ---
 
-<Layout
-  title="Work — João Pedro"
-  description="Things I built and wrote up: the problem, the constraints, and what I'd do differently."
->
+<Layout title="Work — João Pedro" description="Things I've built.">
   <main
     id="main"
     class="mx-auto flex w-full max-w-[68ch] flex-col gap-12 px-6 py-16 md:py-24"
@@ -18,7 +15,7 @@ const entries = await getWork();
     <PageHeader
       eyebrow="work"
       title="Work"
-      lede="Things I built and wrote up — side projects and longer cases in one place: the problem, the constraints, the trade-offs, and what I'd do differently."
+      lede="Things I've built."
       meta={`${entries.length} ${entries.length === 1 ? "entry" : "entries"}`}
     />
 
